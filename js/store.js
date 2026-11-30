@@ -13,7 +13,7 @@ const LS_DOSING = 'fi_dosing_v1';
 const Store = {
   /* ---------- 設定 ---------- */
   settings() {
-    // role: 'owner'＝持ち主（全操作可）/ 'viewer'＝共有リンクで開いた人（閲覧＋要対応の操作のみ）
+    // role: 'owner'＝持ち主（全操作可）/ 'viewer'＝共有リンクで開いた人（閲覧＋要対応の操作＋修理記録の登録）
     const def = { gasUrl: '', inspector: '', autoSync: true, lastPull: '', role: 'owner', ownerKey: '', shareKey: '' };
     try {
       return Object.assign(def, JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}'));
@@ -215,11 +215,53 @@ const Store = {
   unsyncedRepairs() {
     return this.repairs().filter(r => !r.synced);
   },
+  /* この端末のID（修理記録を「誰が登録したか」の目印）。端末の外へは修理記録の送信時にだけ送る。
+     スプレッドシートには元に戻せない値（SHA-256）だけが残り、一覧で自分の記録かどうかを判定するのに使う。 */
+  deviceId() {
+    let id = this.settings().deviceId;
+    if (!id) {
+      id = this.newKey();
+      this.saveSettings({ deviceId: id, deviceHash: '' });
+    }
+    return id;
+  },
+  async ensureDeviceHash() {
+    const id = this.deviceId();
+    if (this.settings().deviceHash) return;
+    try {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
+      this.saveSettings({ deviceHash: Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('') });
+    } catch (e) { /* 計算できない環境では、送信後にスプレッドシートから返る値を使う */ }
+  },
+  // この端末で修理記録を変更・削除できるか（共有リンクの人は自分が登録したものだけ）
+  canEditRepair(r) {
+    if (!r || !this.isViewer()) return true;
+    if (!r.synced) return true;   // まだ送信していない＝この端末で作った記録
+    const mine = this.settings().deviceHash;
+    return !!mine && r.deviceHash === mine;
+  },
   // 送信済みの修理記録をスプレッドシートからも削除する
   async deleteRepairRemote(id) {
     const s = this.settings();
-    const json = await this.post(s.gasUrl, { action: 'deleteRepair', id });
+    const json = await this.post(s.gasUrl, { action: 'deleteRepair', id, deviceId: this.deviceId() });
     if (!json.ok) throw new Error(json.error || '削除に失敗しました');
+  },
+  // 未送信の修理記録を送る（オーナー・共有リンクの人の両方）
+  async pushRepairs() {
+    const s = this.settings();
+    let repSent = 0;
+    for (const rep of this.unsyncedRepairs()) {
+      const json = await this.post(s.gasUrl, { action: 'saveRepair', repair: rep, deviceId: this.deviceId() });
+      if (!json.ok) throw new Error(json.error || '修理記録の保存に失敗しました');
+      // 共有リンクの人は自分の記録しか保存できないので、返ってきた値＝この端末の目印。
+      // 端末側で計算できなかった場合の予備として覚えておく
+      if (this.isViewer() && json.deviceHash && !this.settings().deviceHash) {
+        this.saveSettings({ deviceHash: json.deviceHash });
+      }
+      this.markRepairSent(rep.id, json);
+      repSent++;
+    }
+    return repSent;
   },
   markRepairSent(id, json) {
     const list = this.repairs();
@@ -228,6 +270,7 @@ const Store = {
     rep.synced = true;
     rep.syncedAt = new Date().toISOString();
     if (json.updatedAt) rep.updatedAt = json.updatedAt;
+    if (json.deviceHash) rep.deviceHash = json.deviceHash;
     const photos = this.photosOfRaw(rep);
     (json.photoUrls || []).forEach(p => {
       const ph = photos[p.slot || 0];
@@ -241,7 +284,11 @@ const Store = {
   async push() {
     const s = this.settings();
     if (!s.gasUrl) throw new Error('スプレッドシートの連携URLが未設定です（設定タブ）');
-    if (s.role === 'viewer') return this.pushResolves();
+    if (s.role === 'viewer') {
+      const r = await this.pushResolves();
+      r.repSent = await this.pushRepairs();
+      return r;
+    }
     const pending = this.unsynced();
 
     // 進捗率の分母となる「工場×機械」の点検対象設定を同期する。
@@ -273,14 +320,7 @@ const Store = {
       sent++;
     }
 
-    // 修理記録を送る
-    let repSent = 0;
-    for (const rep of this.unsyncedRepairs()) {
-      const json = await this.post(s.gasUrl, { action: 'saveRepair', repair: rep });
-      if (!json.ok) throw new Error(json.error || '修理記録の保存に失敗しました');
-      this.markRepairSent(rep.id, json);
-      repSent++;
-    }
+    const repSent = await this.pushRepairs();
     return { sent, repSent, targets, masterSent, keptAny };
   },
 
@@ -402,7 +442,7 @@ const Store = {
       const json = await res.json();
       if (json && json.denied && !setup) {
         throw new Error(this.isViewer()
-          ? '共有リンクでは要対応の操作のみ行えます'
+          ? (json.error || '共有リンクでは要対応の操作と修理記録の登録のみ行えます')
           : 'スプレッドシートの共有が開始されていますが、この端末にオーナー鍵がありません。設定タブの「オーナー用リンク」をこの端末で開いてください');
       }
       return json;

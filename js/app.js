@@ -208,7 +208,7 @@ function applyRoleClass() {
 /* 閲覧モードでは変更操作をさせない（画面で隠したうえでの二重の防止） */
 function viewerBlocked() {
   if (!isViewer()) return false;
-  toast('閲覧モードでは変更できません（要対応の操作のみ行えます）', true);
+  toast('閲覧モードでは変更できません（要対応の操作と修理記録の登録のみ行えます）', true);
   return true;
 }
 
@@ -242,13 +242,17 @@ function consumeLinkHash() {
   if (m[1] === 'share') {
     const s = Store.settings();
     const unsent = Store.unsynced().length + Store.unsyncedRepairs().length;
+    // 同じスプレッドシートの共有リンクを開き直しただけなら、未送信の修理記録・要対応の操作は残して後で送る
+    const sameSheet = s.role === 'viewer' && s.gasUrl === data.g;
     if (s.role !== 'viewer' && (Store.records().length || Store.repairs().length || s.ownerKey)) {
       if (!confirm('共有リンクを開くと、この端末は「閲覧モード」になり、点検の入力ができなくなります。' +
-        (unsent ? `\n\n※ この端末に未送信の点検記録が ${unsent} 件あります。切り替えると失われます。` : '') +
+        (unsent ? `\n\n※ この端末に未送信の記録が ${unsent} 件あります。切り替えると失われます。` : '') +
         '\n\n閲覧モードに切り替えますか？')) return;
+    } else if (s.role === 'viewer' && !sameSheet && unsent) {
+      if (!confirm(`別のスプレッドシートの共有リンクに切り替えます。\n\n※ まだ送信していない記録が ${unsent} 件あります。切り替えると失われます。先に ⇅ ボタンで送信してください。\n\n切り替えますか？`)) return;
     }
-    Store.writeAll([]);
-    Store.writeRepairs([]);
+    Store.writeAll(sameSheet ? Store.unsynced() : []);
+    Store.writeRepairs(sameSheet ? Store.unsyncedRepairs() : []);
     Store.saveSettings({ role: 'viewer', gasUrl: data.g, shareKey: data.k, ownerKey: '', ownerClaimed: false, autoSync: true, lastMasterHash: '' });
     setTimeout(() => toast('共有リンクを開きました（閲覧モード）'), 300);
   } else {
@@ -259,25 +263,31 @@ function consumeLinkHash() {
 
 /* 共有された人：未送信の要対応操作を送り、スプレッドシートの最新内容を取り込む */
 let sharedRefreshing = false;
+let sharedAgain = false;
 async function refreshShared(manual) {
-  if (!isViewer() || sharedRefreshing) return;
+  if (!isViewer()) return;
+  // 取得中に修理記録の保存などがあったら、終わってからもう一度送る
+  if (sharedRefreshing) { sharedAgain = true; return; }
   if (!navigator.onLine) { if (manual) toast('オフラインです', true); return; }
   sharedRefreshing = true;
   if (manual) busy(true, '最新の情報を取得中…');
   try {
-    if (Store.unsynced().length) await Store.push();
+    let repSent = 0;
+    if (Store.unsynced().length || Store.unsyncedRepairs().length) repSent = (await Store.push()).repSent || 0;
     await Store.pull('');
     renderSiteOptions();
     fitViewerMonth();
     rerenderCurrent();
-    if (manual) toast('最新の情報を取得しました');
+    if (repSent) toast(`修理記録 ${repSent} 件を送信しました`);
+    else if (manual) toast('最新の情報を取得しました');
   } catch (e) {
-    toast('取得に失敗：' + e.message, true);
+    toast('送信・取得に失敗：' + e.message, true);
   } finally {
     sharedRefreshing = false;
     busy(false);
     updatePendingBadge();
     updateTodoBadge();
+    if (sharedAgain) { sharedAgain = false; refreshShared(false); }
   }
 }
 
@@ -323,7 +333,10 @@ function rerenderCurrent() {
 }
 
 function exitViewer() {
-  if (!confirm('閲覧モードを終了します。この端末に取り込んだ表示用のデータは消去されます（スプレッドシートのデータは消えません）。\n\nよろしいですか？')) return;
+  const unsentRep = Store.unsyncedRepairs().length;
+  if (!confirm('閲覧モードを終了します。この端末に取り込んだ表示用のデータは消去されます（スプレッドシートのデータは消えません）。' +
+    (unsentRep ? `\n\n※ まだ送信していない修理記録が ${unsentRep} 件あります。終了すると失われます。先に ⇅ ボタンで送信してください。` : '') +
+    '\n\nよろしいですか？')) return;
   Store.writeAll([]);
   Store.writeRepairs([]);
   ['fi_sites_v1', 'fi_machines_v1', 'fi_targets_v1'].forEach(k => localStorage.removeItem(k));
@@ -366,7 +379,7 @@ function renderShareBox() {
     </details>`;
   on('#btnShareCopy', 'click', () => copyText(shareLink(), '共有リンクをコピーしました'));
   on('#btnShareSend', 'click', () => doShare({ title: '工場点検アプリ（共有）',
-    text: '工場点検アプリの共有リンクです。開くと点検の記録・進捗を見られ、要対応の「対応完了」を記録できます。\n' + shareLink() }));
+    text: '工場点検アプリの共有リンクです。開くと点検の記録・進捗を見られ、要対応の「対応完了」と修理記録の登録ができます。\n' + shareLink() }));
   on('#btnShareRegen', 'click', () => {
     if (confirm('共有リンクを作り直します。今の共有リンクは使えなくなります。よろしいですか？')) startShare(true);
   });
@@ -409,7 +422,7 @@ function updateNet() {
   b.title = navigator.onLine ? 'オンライン' : 'オフライン（端末に保存されます）';
 }
 function updatePendingBadge() {
-  const n = Store.unsynced().length + (isViewer() ? 0 : Store.unsyncedRepairs().length);
+  const n = Store.unsynced().length + Store.unsyncedRepairs().length;
   $('#pendingDot').classList.toggle('hidden', n === 0);
 }
 

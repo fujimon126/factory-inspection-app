@@ -30,7 +30,7 @@ var DOSING_HEAD = ['ID', '点検日', '年月', '点検場所', '投入機番号
   '測定値', '判定', '所見', '点検者', '更新日時'];
 var REPAIR_HEAD = ['ID', '修理日', '年月', '修理場所', '修理機械', '号機', '修理者', '修理箇所',
   '症状・不具合', '原因', '修理内容', '使用部品', '状態', '写真URL', '備考', '登録日時', '更新日時',
-  '場所ID', '機械ID'];
+  '場所ID', '機械ID', '登録端末ID'];
 var REPAIR_STATUS = { DONE: '完了', WATCH: '経過観察', OPEN: '未完了' };
 
 var JUDGE_LABEL = { OK: '良', CAUTION: '要注意', NG: '不良', NA: '対象外', '': '未判定' };
@@ -475,7 +475,8 @@ function getSheet_(ss, name, head) {
 /* ============ 受信（アプリ → シート） ============ */
 /* ============ 共有と権限 ============
    オーナー鍵：点検記録の保存・設定の同期・共有設定ができる（アプリの持ち主）
-   共有鍵　　：閲覧と「要対応」の操作（対応完了・未対応に戻す）だけができる（共有された人）
+   共有鍵　　：閲覧と「要対応」の操作（対応完了・未対応に戻す）、修理記録の登録ができる（共有された人）。
+   　　　　　　修理記録の変更・削除は、その人の端末で登録したものだけ。
    鍵はスクリプトプロパティに保存する。オーナー鍵はアプリが最初の通信で自動登録する。
    オーナー鍵が未登録の間は、鍵の登録以外の操作（記録の読み書き）を一切受け付けない
    （連携URLを知っているだけの人に記録を読まれたり書き換えられたりしないため）。 */
@@ -492,7 +493,7 @@ function canView_(key) {
   key = String(key || '');
   return !!k.owner && (key === k.owner || (!!k.share && key === k.share));
 }
-var DENIED = { ok: false, denied: true, error: 'この操作の権限がありません（共有リンクでは要対応の操作のみ行えます）' };
+var DENIED = { ok: false, denied: true, error: 'この操作の権限がありません（共有リンクでは要対応の操作と修理記録の登録のみ行えます）' };
 
 /* オーナー鍵を登録する（未登録のときだけ）。登録済みなら同じ鍵かどうかを確かめる。共有鍵は発行しない。 */
 function claimOwner_(body) {
@@ -555,9 +556,14 @@ function doPost(e) {
     if (body.action === 'syncMaster') return json_(isOwner_(body.key) ? syncTargetMaster_(body.master) : DENIED);
     if (body.action === 'save') return json_(isOwner_(body.key) ? saveRecord_(body.record, body.refresh !== false) : DENIED);
     if (body.action === 'resolve') return json_(canView_(body.key) ? resolveItems_(body) : DENIED);
-    if (body.action === 'saveRepair') return json_(isOwner_(body.key) ? saveRepair_(body.repair) : DENIED);
+    // 修理記録は共有リンクの人も登録できる（変更・削除は自分が登録したものだけ。オーナーはすべて可）
+    if (body.action === 'saveRepair') {
+      return json_(canView_(body.key) ? saveRepair_(body.repair, isOwner_(body.key), body.deviceId) : DENIED);
+    }
+    if (body.action === 'deleteRepair') {
+      return json_(canView_(body.key) ? deleteRepair_(body.id, isOwner_(body.key), body.deviceId) : DENIED);
+    }
     if (body.action === 'photoFolder') return json_(isOwner_(body.key) ? photoFolderAction_(body) : DENIED);
-    if (body.action === 'deleteRepair') return json_(isOwner_(body.key) ? deleteRepair_(body.id) : DENIED);
     return json_({ ok: false, error: '不明なアクションです' });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
@@ -1085,10 +1091,31 @@ function repairSheet_(ss) {
   return sh;
 }
 
-function saveRepair_(rep) {
+var NOT_YOURS = { ok: false, denied: true, error: 'ほかの人が登録した修理記録は変更・削除できません' };
+/* 端末IDはそのまま保存せず、元に戻せない値（SHA-256）にして保存する。
+   一覧で全員に見えても、なりすまして他人の記録を変更することはできない。 */
+function deviceHash_(deviceId) {
+  var id = String(deviceId || '');
+  if (!/^[A-Za-z0-9]{20,128}$/.test(id)) return '';
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, id, Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+/* 共有リンクの人は、自分の端末で登録した修理記録だけ変更・削除できる（オーナーはすべて可） */
+function repairOwnerCheck_(sh, idx, isOwner, deviceId) {
+  if (isOwner || idx < 0) return true;
+  var hash = deviceHash_(deviceId);
+  return !!hash && String(sh.getRange(idx, 20).getValue() || '') === hash;
+}
+
+function saveRepair_(rep, isOwner, deviceId) {
   if (!rep || !rep.id) return { ok: false, error: '修理記録の内容がありません' };
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(String(rep.id))) return { ok: false, error: '修理記録のIDが不正です' };
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = repairSheet_(ss);
+  var idx = findRow_(sh, rep.id);
+  if (!repairOwnerCheck_(sh, idx, isOwner, deviceId)) return NOT_YOURS;
+  // 登録した端末は最初に登録したときのものを残す（オーナーが他人の記録を直しても変わらない）
+  var regDevice = idx > 0 ? String(sh.getRange(idx, 20).getValue() || '') : deviceHash_(deviceId);
   var now = new Date();
   var photoUrls = [];
   var urls = savePhotoList_(photosOf_(rep, ''), [rep.date, rep.site, rep.machineName, '修理', rep.part || ''],
@@ -1096,17 +1123,18 @@ function saveRepair_(rep) {
   var row = [rep.id, toDate_(rep.date), String(rep.date || '').slice(0, 7), rep.site || '', rep.machineName || '',
     rep.unit || '', rep.repairer || '', rep.part || '', rep.symptom || '', rep.cause || '', rep.work || '',
     rep.parts || '', REPAIR_STATUS[rep.status] || '', urls.join('\n'), rep.note || '',
-    rep.createdAt ? new Date(rep.createdAt) : now, now, rep.siteId || '', rep.machineId || ''];
+    rep.createdAt ? new Date(rep.createdAt) : now, now, rep.siteId || '', rep.machineId || '', regDevice];
   row = cells_(row);
-  var idx = findRow_(sh, rep.id);
   if (idx > 0) sh.getRange(idx, 1, 1, row.length).setValues([row]);
   else sh.appendRow(row);
-  return { ok: true, id: rep.id, photoUrls: photoUrls, updatedAt: now.toISOString() };
+  return { ok: true, id: rep.id, photoUrls: photoUrls, updatedAt: now.toISOString(), deviceHash: regDevice };
 }
 
-function deleteRepair_(id) {
+function deleteRepair_(id, isOwner, deviceId) {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH_REPAIR);
-  if (sh) deleteDetail_(sh, id);
+  if (!sh) return { ok: true };
+  if (!repairOwnerCheck_(sh, findRow_(sh, id), isOwner, deviceId)) return NOT_YOURS;
+  deleteDetail_(sh, id);
   return { ok: true };
 }
 
@@ -1124,7 +1152,8 @@ function listRepairs_(ym) {
         status: statusKey[r[12]] || '', photos: urlsToPhotos_(r[13]), note: r[14],
         createdAt: r[15] ? new Date(r[15]).toISOString() : '',
         updatedAt: r[16] ? new Date(r[16]).toISOString() : '',
-        siteId: String(r[17] || ''), machineId: String(r[18] || '') || machineIdOf_(r[4])
+        siteId: String(r[17] || ''), machineId: String(r[18] || '') || machineIdOf_(r[4]),
+        deviceHash: String(r[19] || '')
       };
     });
 }

@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/style.css?v=20261113c">
+<link rel="stylesheet" href="css/style.css?v=20261130a">
 <title>工場点検アプリ</title>
 </head>
 <body>
@@ -113,13 +113,13 @@
         <label for="repSite">② 修理場所</label>
         <select id="repSite"></select>
       </div>
-      <div class="field owner-only">
+      <div class="field">
         <label for="repPerson">修理者</label>
         <input type="text" id="repPerson" placeholder="氏名" autocomplete="name">
       </div>
     </div>
 
-    <p class="hint viewer-only">閲覧モードです。修理した機械をタップすると記録を見られます。ほかの月は「修理実施日」を変えると見られます。</p>
+    <p class="hint viewer-only">共有リンクでも修理を登録できます。機械をタップして入力してください。ほかの人が登録した修理記録は見るだけです（変更・削除はできません）。</p>
     <h2 class="sect">③ 修理機械を選択</h2>
     <p class="hint" id="repHint"></p>
     <div id="repMachineGrid" class="grid"></div>
@@ -182,7 +182,7 @@
       </div>
       <div class="field">
         <label>写真（任意・複数可）</label>
-        <div class="subrow owner-only">
+        <div class="subrow rf-edit">
           <button id="rfPhotoBtn" class="btn ghost sm" style="flex:1">📷 写真を撮影・選択</button>
         </div>
         <div id="rfPhotoThumb"></div>
@@ -193,11 +193,11 @@
       </div>
     </div>
 
-    <div class="actionbar owner-only">
+    <div class="actionbar rf-edit">
       <button id="rfDelete" class="btn danger ghost hidden">削除</button>
       <button id="rfSave" class="btn primary">保存する</button>
     </div>
-    <p class="hint viewer-only" style="text-align:center">閲覧モードのため、修理記録は変更できません。</p>
+    <p class="hint rf-ro" style="text-align:center">ほかの人が登録した修理記録のため、変更・削除はできません。</p>
   </section>
 
   <!-- ========== 要対応リスト ========== -->
@@ -325,9 +325,10 @@
     <div class="card viewer-only">
       <h2 class="sect first">閲覧モード</h2>
       <p class="hint">このアプリは共有リンクで開かれています。点検の記録・履歴・進捗は見るだけで、
-        <b>要対応タブの「対応完了」「未対応に戻す」だけ</b>操作できます。</p>
+        <b>要対応タブの「対応完了」「未対応に戻す」</b>と<b>修理タブでの修理記録の登録</b>ができます
+        （修理記録の変更・削除は、この端末で登録したものだけ）。</p>
       <div class="field">
-        <label for="vwName">あなたの氏名（対応者として記録されます）</label>
+        <label for="vwName">あなたの氏名（対応者・修理者として記録されます）</label>
         <input type="text" id="vwName" placeholder="氏名" autocomplete="name">
       </div>
       <div class="actionbar inline">
@@ -340,9 +341,10 @@
 
     <!-- 持ち主（オーナー）だけに表示 -->
     <div class="card owner-only">
-      <h2 class="sect first">共有（閲覧＋要対応の操作のみ）</h2>
+      <h2 class="sect first">共有（閲覧＋要対応の操作＋修理の登録）</h2>
       <p class="hint">共有リンクを送った相手は、点検の記録・履歴・進捗を<b>見るだけ</b>で、
-        要対応タブの<b>「対応完了」「未対応に戻す」だけ</b>操作できます。点検の入力・編集・設定の変更はできません。</p>
+        要対応タブの<b>「対応完了」「未対応に戻す」</b>と、修理タブでの<b>修理記録の登録</b>ができます
+        （修理記録の変更・削除は、相手が自分で登録したものだけ）。点検の入力・編集・設定の変更はできません。</p>
       <div id="shareBox"></div>
     </div>
 
@@ -479,9 +481,9 @@
 <div id="overlay" class="overlay hidden"><div class="spinner"></div><span id="overlayText"></span></div>
 
 <!-- ?v= はアプリ更新時に変える。画面と古いプログラムが組み合わさって動かなくなるのを防ぐため -->
-<script src="js/data.js?v=20261113c"></script>
-<script src="js/store.js?v=20261113c"></script>
-<script src="js/app.js?v=20261113c"></script>
-<script src="js/repair.js?v=20261113c"></script>
+<script src="js/data.js?v=20261130a"></script>
+<script src="js/store.js?v=20261130a"></script>
+<script src="js/app.js?v=20261130a"></script>
+<script src="js/repair.js?v=20261130a"></script>
 </body>
 </html>

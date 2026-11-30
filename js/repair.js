@@ -11,6 +11,13 @@ const REPAIR_STATUS = {
 let repEditing = null;   // 編集中の修理記録
 let repReturn = 'repair'; // 修理内容の画面を閉じたときに戻る画面（修理タブ／履歴タブ）
 
+/* 開いている修理記録を変更できないとき（共有リンクの人が他人の記録を開いた場合）は操作を止める */
+function repairBlocked() {
+  if (Store.canEditRepair(repEditing)) return false;
+  toast('ほかの人が登録した修理記録は変更・削除できません', true);
+  return true;
+}
+
 function initRepair() {
   $('#repDate').value = Util.today();
   const st = Store.settings();
@@ -28,6 +35,8 @@ function initRepair() {
   on('#rfPhotoBtn', 'click', pickRepairPhoto);
   on('#rfSave', 'click', saveRepair);
   on('#rfDelete', 'click', deleteRepair);
+  // 自分が登録した修理記録を見分けるための値を用意しておく
+  Store.ensureDeviceHash().then(() => { if (currentView === 'repair' || currentView === 'history') rerenderCurrent(); });
 }
 
 /* 選択中の修理実施日が属する月・場所の修理記録（新しい順） */
@@ -91,7 +100,7 @@ function renderRepairList(reps, sel, emptyMsg) {
         ${thumbs}
       </div>
       <div class="side">
-        ${isViewer() ? '' : `<div class="sync ${r.synced ? '' : 'pend'}">${r.synced ? '送信済' : '未送信'}</div>`}
+        ${isViewer() && r.synced ? '' : `<div class="sync ${r.synced ? '' : 'pend'}">${r.synced ? '送信済' : '未送信'}</div>`}
         <button class="sharebtn" data-rep-share="${esc(r.id)}" aria-label="共有">共有</button>
       </div>
     </div>`;
@@ -114,18 +123,12 @@ function renderRepairList(reps, sel, emptyMsg) {
 /* 機械を選んだとき：今月の修理があれば「編集」か「新規」を選ぶ（点検と同じ操作） */
 function onPickRepairMachine(mid) {
   const exist = monthRepairs($('#repSite').value, mid);
+  // 共有リンクの人も新しい修理を登録できる。他人が登録した記録は「（閲覧のみ）」と表示する
   const names = exist.map((r, i) =>
-    `${i + 1}. ${shortDate(r.date)} ${r.part || r.unit || ''}／${repairLabel(r)}`).join('\n');
-  if (isViewer()) {
-    if (!exist.length) return toast('この機械の今月の修理記録はありません');
-    if (exist.length === 1) return openRepairForm(mid, exist[0].id);
-    const k = parseInt(prompt(`見る記録の番号を入力してください\n${names}`, '1'), 10) - 1;
-    if (exist[k]) openRepairForm(mid, exist[k].id);
-    return;
-  }
+    `${i + 1}. ${shortDate(r.date)} ${r.part || r.unit || ''}／${repairLabel(r)}${Store.canEditRepair(r) ? '' : '（閲覧のみ）'}`).join('\n');
   if (!exist.length) return openRepairForm(mid, null);
   const ans = prompt(
-    `${Store.machineById(mid).name} は今月すでに修理の記録があります。\n${names}\n\n編集する番号を入力（新しい修理を追加は「n」）`,
+    `${Store.machineById(mid).name} は今月すでに修理の記録があります。\n${names}\n\n開く番号を入力（新しい修理を追加は「n」）`,
     'n'
   );
   if (ans === null) return;
@@ -177,7 +180,6 @@ function exportRepairCsv() {
 }
 
 function openRepairForm(mid, id) {
-  if (isViewer() && !id) return;   // 閲覧モードでは新しい修理は作らない
   repReturn = currentView === 'history' ? 'history' : 'repair';
   let m = Store.machineById(mid);
   const src = id ? Store.getRepair(id) : null;
@@ -202,6 +204,7 @@ function openRepairForm(mid, id) {
       photos: [],
       note: '',
       createdAt: new Date().toISOString(),
+      deviceHash: Store.settings().deviceHash || '',   // この端末で登録した目印
       synced: false
     };
   }
@@ -221,10 +224,14 @@ function openRepairForm(mid, id) {
   // 修理箇所の候補：その機械の点検項目（「点検済み」は除く）
   $('#rfPartList').innerHTML = (m.items || []).filter(it => !it.isCompletion)
     .map(it => `<option value="${esc(it.name)}"></option>`).join('');
+  // 共有リンクの人が他人の記録を開いた場合は読み取り専用
+  const editable = Store.canEditRepair(r);
+  $('#view-rform').classList.toggle('readonly', !editable);
   $('#rfDelete').classList.toggle('hidden', !id);
   renderRepairExtras();
-  $$('#view-rform input, #view-rform select, #view-rform textarea').forEach(el => { el.disabled = isViewer(); });
+  $$('#view-rform input, #view-rform select, #view-rform textarea').forEach(el => { el.disabled = !editable; });
   show('rform');
+  $('#appTitle').textContent = editable ? '修理内容' : '修理記録';
 }
 
 function renderRepairExtras() {
@@ -232,7 +239,7 @@ function renderRepairExtras() {
   const photos = Util.photosOf(repEditing);
   $('#rfPhotoThumb').innerHTML = editThumbs(photos, 'data-rpdel');
   $$('#rfPhotoThumb [data-rpdel]').forEach(b => b.addEventListener('click', () => {
-    if (viewerBlocked()) return;
+    if (repairBlocked()) return;
     const list = Util.photosOf(repEditing);
     list.splice(+b.dataset.rpdel, 1);
     Util.setPhotos(repEditing, list);
@@ -241,12 +248,12 @@ function renderRepairExtras() {
   $('#rfPhotoBtn').textContent = photos.length ? `📷 写真を追加（${photos.length}枚）` : '📷 写真を撮影・選択';
 }
 function setRepairStatus(s) {
-  if (viewerBlocked()) return;
+  if (repairBlocked()) return;
   repEditing.status = s;
   renderRepairExtras();
 }
 function pickRepairPhoto() {
-  if (viewerBlocked()) return;
+  if (repairBlocked()) return;
   pickImages(urls => {
     Util.setPhotos(repEditing, Util.photosOf(repEditing).concat(urls.map(u => ({ photo: u, photoUrl: '', photoId: '' }))));
     renderRepairExtras();
@@ -254,7 +261,7 @@ function pickRepairPhoto() {
 }
 
 function saveRepair() {
-  if (viewerBlocked()) return;
+  if (repairBlocked()) return;
   const r = repEditing;
   r.work = $('#rfWork').value.trim();
   if (!r.work) {
@@ -289,7 +296,7 @@ function saveRepair() {
 }
 
 async function deleteRepair() {
-  if (viewerBlocked()) return;
+  if (repairBlocked()) return;
   const r = Store.getRepair(repEditing.id);
   if (!r) return show('repair');
   const remote = r.synced && Store.settings().gasUrl;
