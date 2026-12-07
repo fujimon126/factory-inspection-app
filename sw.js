@@ -1,5 +1,5 @@
 /* オフライン動作用 Service Worker（アプリ本体をキャッシュ） */
-const CACHE = 'factory-inspection-v8';
+const CACHE = 'factory-inspection-v9';
 const ASSETS = [
   './',
   './index.html',

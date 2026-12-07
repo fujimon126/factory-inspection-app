@@ -348,3 +348,6 @@ body.viewer #view-form .thumb button{display:none}
 .unitchips button.on{background:#0f4c81;border-color:#0f4c81;color:#fff}
 .unitchips button small{margin-left:4px;font-size:10px;color:#0f9d58;font-weight:700}
 .unitchips button.on small{color:#c8f0d8}
+.unitchips button.ctl{border-style:dashed;color:#0f4c81;background:transparent}
+.unitchips button.del{border-color:#e3a39d;background:#fff5f4}
+.unitchips button.del b{margin-left:6px;color:#d93025;font-weight:700}

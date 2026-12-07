@@ -605,6 +605,7 @@ function openForm(mid, recId) {
   if (formSiteId) $('#frmSite').value = formSiteId;
   $('#frmDate').value = editing.date || '';
   $('#btnDelete').classList.toggle('hidden', !recId);
+  unitEditMode = false;
   renderUnitChips();
   renderItems();
   renderNoteExtras();
@@ -613,17 +614,21 @@ function openForm(mid, recId) {
   show('form');
 }
 
-/* 号機・設備No. の候補：同じ点検場所・同じ機械の過去の点検記録に入っている号機を集める。
-   全角・半角の違い（「１号機」と「1号機」）は同じものとして扱い、数字の順（1, 2, 10）に並べる。 */
-function unitKey(u) { return String(u || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase(); }
+/* 号機・設備No. の候補：同じ点検場所・同じ機械の過去の点検記録に入っている号機と、追加した号機を並べる。
+   候補から外した号機は出さない。全角・半角の違い（「１号機」と「1号機」）は同じものとして扱い、
+   数字の順（1, 2, 10）に並べる。追加・削除は端末内にのみ保存する（Store.unitPrefs）。 */
+let unitEditMode = false;   // 候補の「編集」中（×で候補から外せる）
 function unitOptions(siteId, rec) {
   const ym = Util.ym($('#frmDate').value || rec.date || '');
+  const prefs = Store.unitPrefs(siteId, rec.machineId);
+  const hidden = new Set(prefs.hide);
   const byKey = new Map();
   Store.records().forEach(r => {
     const u = String(r.unit || '').trim();
     if (!u || r.id === rec.id || !sameSite(r, siteId)) return;
     if (r.machineId ? r.machineId !== rec.machineId : r.machineName !== rec.machineName) return;
-    const k = unitKey(u);
+    const k = Store.unitKey(u);
+    if (hidden.has(k)) return;
     const o = byKey.get(k) || { unit: u, at: '', done: false };
     // 書き方が複数ある場合は、いちばん最近の記録の書き方を表示する
     const at = (r.date || '') + (r.createdAt || '');
@@ -631,21 +636,51 @@ function unitOptions(siteId, rec) {
     if (Util.ym(r.date) === ym) o.done = true;   // 今月すでに点検した号機
     byKey.set(k, o);
   });
+  // 追加した号機（点検記録がなくても候補に出す）
+  prefs.add.forEach(u => {
+    const k = Store.unitKey(u);
+    if (!hidden.has(k) && !byKey.has(k)) byKey.set(k, { unit: u, at: '', done: false });
+  });
   return [...byKey.values()].sort((a, b) => a.unit.localeCompare(b.unit, 'ja', { numeric: true }));
 }
 function renderUnitChips() {
   if (!editing) return;
-  const opts = unitOptions($('#frmSite').value, editing);
+  const siteId = $('#frmSite').value;
+  const opts = unitOptions(siteId, editing);
   $('#inpUnitList').innerHTML = opts.map(o => `<option value="${esc(o.unit)}"></option>`).join('');
-  if (isViewer() || !opts.length) { $('#unitChips').innerHTML = ''; return; }
-  const cur = unitKey($('#inpUnit').value);
-  $('#unitChips').innerHTML = '<span class="ulabel">これまでの号機（タップで入力）</span>' + opts.map(o =>
-    `<button type="button" data-unit="${esc(o.unit)}" class="${unitKey(o.unit) === cur ? 'on' : ''}">${esc(o.unit)}${o.done ? '<small>今月済</small>' : ''}</button>`
-  ).join('');
+  if (isViewer()) { $('#unitChips').innerHTML = ''; return; }
+  if (!opts.length) unitEditMode = false;
+  const cur = Store.unitKey($('#inpUnit').value);
+  const label = unitEditMode ? '× をタップすると候補から外せます（点検記録は消えません）'
+    : (opts.length ? 'これまでの号機（タップで入力）' : '号機の候補はまだありません');
+  $('#unitChips').innerHTML = `<span class="ulabel">${label}</span>` + opts.map(o => unitEditMode
+    ? `<button type="button" class="del" data-unit-del="${esc(o.unit)}" aria-label="${esc(o.unit)} を候補から外す">${esc(o.unit)}<b>×</b></button>`
+    : `<button type="button" data-unit="${esc(o.unit)}" class="${Store.unitKey(o.unit) === cur ? 'on' : ''}">${esc(o.unit)}${o.done ? '<small>今月済</small>' : ''}</button>`
+  ).join('') +
+    (unitEditMode ? '' : '<button type="button" class="ctl" data-unit-add>＋ 追加</button>') +
+    (opts.length ? `<button type="button" class="ctl" data-unit-edit>${unitEditMode ? '完了' : '編集'}</button>` : '');
+
   $$('#unitChips [data-unit]').forEach(b => b.addEventListener('click', () => {
     $('#inpUnit').value = b.dataset.unit;
     renderUnitChips();
   }));
+  $$('#unitChips [data-unit-del]').forEach(b => b.addEventListener('click', () => {
+    Store.removeUnit(siteId, editing.machineId, b.dataset.unitDel);
+    toast(`「${b.dataset.unitDel}」を候補から外しました`);
+    renderUnitChips();
+  }));
+  if (opts.length) on('#unitChips [data-unit-edit]', 'click', () => { unitEditMode = !unitEditMode; renderUnitChips(); });
+  if (!unitEditMode) on('#unitChips [data-unit-add]', 'click', () => {
+    const typed = $('#inpUnit').value.trim();
+    const known = opts.some(o => Store.unitKey(o.unit) === Store.unitKey(typed));
+    const name = (prompt('候補に追加する号機・設備No.を入力してください', typed && !known ? typed : '') || '').trim();
+    if (!name) return;
+    if (name.length > 30) return toast('30文字以内で入力してください', true);
+    Store.addUnit(siteId, editing.machineId, name);
+    $('#inpUnit').value = name;
+    toast(`「${name}」を候補に追加しました`);
+    renderUnitChips();
+  });
 }
 
 /* 備考欄そのものを「備考」という点検項目として保持する。
@@ -859,6 +894,8 @@ async function saveRecord() {
   const newDate = $('#frmDate').value;
   if (newDate) editing.date = newDate;
   if (editing.siteId) editing.site = siteName(editing.siteId) || editing.site; // 最新の工場名を反映
+  // 候補から外した号機で点検した場合は、候補に戻す
+  if (editing.unit && editing.siteId) Store.unhideUnit(editing.siteId, editing.machineId, editing.unit);
   const m = Store.machineById(editing.machineId) || { items: [] };
 
   // 手動変更や古い編集中データがあっても、投入機の測定値を必ず基準どおり再判定する。
@@ -1945,6 +1982,7 @@ function exportJson() {
     sites: Store.sites(),
     targets: Store.targets(),
     dosing: Store.dosing(),
+    units: Store.units(),
     records: Store.records(),
     repairs: Store.repairs()
   }, null, 2)], { type: 'application/json' });

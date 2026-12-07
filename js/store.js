@@ -9,6 +9,7 @@ const LS_SITES = 'fi_sites_v1';
 const LS_MACHINES = 'fi_machines_v1';
 const LS_REPAIRS = 'fi_repairs_v1';
 const LS_DOSING = 'fi_dosing_v1';
+const LS_UNITS = 'fi_units_v1';
 
 const Store = {
   /* ---------- 設定 ---------- */
@@ -60,6 +61,50 @@ const Store = {
     if (list && list.length) d[siteId] = list; else delete d[siteId];
     localStorage.setItem(LS_DOSING, JSON.stringify(d));
   },
+  /* ---------- 号機・設備No. の候補の追加・削除（点検場所×機械ごと。端末内にのみ保存） ----------
+     { '場所ID|機械ID': { add: ['3号機', ...], hide: ['1号機'の比較用キー, ...] } }
+     add＝点検記録がなくても候補に出す号機、hide＝過去の点検記録にあっても候補から外す号機 */
+  units() {
+    try {
+      const u = JSON.parse(localStorage.getItem(LS_UNITS) || '{}');
+      return u && typeof u === 'object' ? u : {};
+    } catch (e) { return {}; }
+  },
+  unitPrefs(siteId, machineId) {
+    const p = this.units()[siteId + '|' + machineId] || {};
+    return { add: Array.isArray(p.add) ? p.add : [], hide: Array.isArray(p.hide) ? p.hide : [] };
+  },
+  saveUnitPrefs(siteId, machineId, p) {
+    const u = this.units();
+    const k = siteId + '|' + machineId;
+    if (p.add.length || p.hide.length) u[k] = p; else delete u[k];
+    localStorage.setItem(LS_UNITS, JSON.stringify(u));
+  },
+  // 比較用キー：全角・半角や空白の違いを無視する（「１号機」と「1号機」は同じ）
+  unitKey(unit) { return String(unit || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase(); },
+  addUnit(siteId, machineId, unit) {
+    const p = this.unitPrefs(siteId, machineId);
+    const k = this.unitKey(unit);
+    p.hide = p.hide.filter(h => h !== k);
+    if (!p.add.some(a => this.unitKey(a) === k)) p.add.push(String(unit).trim());
+    this.saveUnitPrefs(siteId, machineId, p);
+  },
+  removeUnit(siteId, machineId, unit) {
+    const p = this.unitPrefs(siteId, machineId);
+    const k = this.unitKey(unit);
+    p.add = p.add.filter(a => this.unitKey(a) !== k);
+    if (!p.hide.includes(k)) p.hide.push(k);
+    this.saveUnitPrefs(siteId, machineId, p);
+  },
+  // 候補から外した号機で点検を保存したら、候補に戻す
+  unhideUnit(siteId, machineId, unit) {
+    const p = this.unitPrefs(siteId, machineId);
+    const k = this.unitKey(unit);
+    if (!p.hide.includes(k)) return;
+    p.hide = p.hide.filter(h => h !== k);
+    this.saveUnitPrefs(siteId, machineId, p);
+  },
+
   // 「1番: P1, P2, P3」形式（1行に投入機1台）の文字列と相互に変換する
   dosingToText(list) {
     return (list || []).map(g => g.machine + ': ' + (g.ports || []).join(', ')).join('\n');
