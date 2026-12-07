@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/style.css?v=20261207b">
+<link rel="stylesheet" href="css/style.css?v=20261207c">
 <title>工場点検アプリ</title>
 </head>
 <body>
@@ -238,7 +238,7 @@
         <label for="hisSite">場所</label>
         <select id="hisSite"></select>
       </div>
-      <div class="field inline rep-only">
+      <div class="field inline">
         <label for="hisMachine">機械</label>
         <select id="hisMachine"></select>
       </div>
@@ -252,6 +252,7 @@
         </select>
       </div>
       <label class="check rep-only" style="margin:0"><input type="checkbox" id="hisAll" checked> 全期間を表示</label>
+      <label class="check insp-only" style="margin:0"><input type="checkbox" id="hisInspAll"> 全期間を表示</label>
       <div class="field inline insp-only">
         <label for="hisStatus">判定</label>
         <select id="hisStatus">
@@ -263,7 +264,7 @@
       </div>
       <button id="btnCsv" class="btn ghost sm">CSV出力</button>
     </div>
-    <p class="hint rep-only" id="hisRepSummary"></p>
+    <p class="hint" id="hisRepSummary"></p>
     <details class="card movebox owner-only insp-only">
       <summary>点検場所を間違えて入力した場合（一括変更）</summary>
       <p class="hint">指定した日に、誤った場所で入力した記録をまとめて正しい場所へ移します。スプレッドシートも上書きされます。</p>
@@ -483,9 +484,9 @@
 <div id="overlay" class="overlay hidden"><div class="spinner"></div><span id="overlayText"></span></div>
 
 <!-- ?v= はアプリ更新時に変える。画面と古いプログラムが組み合わさって動かなくなるのを防ぐため -->
-<script src="js/data.js?v=20261207b"></script>
-<script src="js/store.js?v=20261207b"></script>
-<script src="js/app.js?v=20261207b"></script>
-<script src="js/repair.js?v=20261207b"></script>
+<script src="js/data.js?v=20261207c"></script>
+<script src="js/store.js?v=20261207c"></script>
+<script src="js/app.js?v=20261207c"></script>
+<script src="js/repair.js?v=20261207c"></script>
 </body>
 </html>

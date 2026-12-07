@@ -144,19 +144,12 @@ function filteredRepairs() {
   const mid = $('#hisMachine').value, st = $('#hisRepStatus').value;
   return Store.repairs()
     .filter(r => (all || !ym || Util.ym(r.date) === ym) && (!siteId || sameSite(r, siteId)) &&
-      (!mid || r.machineId === mid) && (!st || r.status === st))
+      (!mid || sameMachine(r, mid)) && (!st || r.status === st))
     .sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || '')));
 }
 function renderRepairHistory() {
   // 機械の絞り込み候補（登録中の機械＋記録にだけ残っている機械）
-  const cur = $('#hisMachine').value;
-  const machines = Store.machines().map(m => ({ id: m.id, name: m.name }));
-  Store.repairs().forEach(r => {
-    if (r.machineId && !machines.some(m => m.id === r.machineId)) machines.push({ id: r.machineId, name: r.machineName });
-  });
-  $('#hisMachine').innerHTML = '<option value="">すべての機械</option>' +
-    machines.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
-  if (machines.some(m => m.id === cur)) $('#hisMachine').value = cur;
+  renderHisMachineOptions(Store.repairs());
   $('#hisMonth').disabled = $('#hisAll').checked;
 
   const list = filteredRepairs();

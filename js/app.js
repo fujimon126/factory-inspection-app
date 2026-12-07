@@ -141,7 +141,7 @@ function init() {
   onAll('[data-bulk]', 'click', function () { bulkSet(this.dataset.bulk); });
   onAll('#noteJudges .jbtn', 'click', function () { setNoteJudge(this.dataset.nj); });
   on('#notePhotoBtn', 'click', pickNotePhoto);
-  ['#hisMonth', '#hisSite', '#hisStatus', '#hisMachine', '#hisRepStatus', '#hisAll'].forEach(s => on(s, 'change', renderHistory));
+  ['#hisMonth', '#hisSite', '#hisStatus', '#hisMachine', '#hisRepStatus', '#hisAll', '#hisInspAll'].forEach(s => on(s, 'change', renderHistory));
   onAll('.segtab', 'click', function () { setHistoryKind(this.dataset.hk); });
   ['#todoSite', '#todoKind', '#todoDone'].forEach(s => on(s, 'change', renderTodo));
   on('#btnCsv', 'click', exportCsv);
@@ -1383,10 +1383,30 @@ function moveRecordsSite() {
 
 /* ---------------- 履歴 ---------------- */
 function filteredRecords() {
+  const all = $('#hisInspAll').checked;
   const ym = $('#hisMonth').value, siteId = $('#hisSite').value, st = $('#hisStatus').value;
+  const mid = $('#hisMachine').value;
   return Store.records()
-    .filter(r => (!ym || Util.ym(r.date) === ym) && (!siteId || sameSite(r, siteId)) && (!st || r.status === st))
+    .filter(r => (all || !ym || Util.ym(r.date) === ym) && (!siteId || sameSite(r, siteId)) &&
+      (!mid || sameMachine(r, mid)) && (!st || r.status === st))
     .sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || '')));
+}
+/* 記録が指定の機械のものか（古い記録で機械IDが無い場合は機械名で判定する） */
+function sameMachine(rec, mid) {
+  if (rec.machineId) return rec.machineId === mid;
+  const m = Store.machineById(mid);
+  return !!m && rec.machineName === m.name;
+}
+/* 履歴の「機械」の選択肢：登録中の機械＋記録にだけ残っている機械（削除した機械など）。点検・修理で共通 */
+function renderHisMachineOptions(recs) {
+  const cur = $('#hisMachine').value;
+  const machines = Store.machines().map(m => ({ id: m.id, name: m.name }));
+  recs.forEach(r => {
+    if (r.machineId && !machines.some(m => m.id === r.machineId)) machines.push({ id: r.machineId, name: r.machineName });
+  });
+  $('#hisMachine').innerHTML = '<option value="">すべての機械</option>' +
+    machines.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+  if (machines.some(m => m.id === cur)) $('#hisMachine').value = cur;
 }
 /* 履歴タブの表示切り替え（点検履歴／修理履歴）。選んだ方を端末に覚えておく */
 function historyKind() {
@@ -1402,8 +1422,12 @@ function renderHistory() {
   $$('.segtab').forEach(b => b.classList.toggle('active', b.dataset.hk === kind));
   if (currentView === 'history') $('#appTitle').textContent = kind === 'repair' ? '修理履歴' : '点検履歴';
   if (kind === 'repair') return renderRepairHistory();
-  $('#hisMonth').disabled = false;
+  renderHisMachineOptions(Store.records());
+  $('#hisMonth').disabled = $('#hisInspAll').checked;
   const list = filteredRecords();
+  const count = s => list.filter(r => r.status === s).length;
+  $('#hisRepSummary').textContent = list.length
+    ? `${list.length} 件（不良あり ${count('NG')}・要注意あり ${count('CAUTION')}）` : '';
   if (!list.length) {
     $('#historyList').innerHTML = '<p class="empty">該当する点検記録がありません</p>';
     return;
