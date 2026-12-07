@@ -340,3 +340,11 @@ body.viewer #view-form .thumb button{display:none}
 .dosingedit{margin-bottom:8px}
 .dosingedit summary{font-weight:600;padding:6px 2px;cursor:pointer}
 .dosingedit textarea{width:100%;box-sizing:border-box;font-size:14px;line-height:1.5}
+/* 号機・設備No. の候補（同じ場所・機械の過去の点検記録から） */
+.unitchips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:-2px 4px 10px}
+.unitchips:empty{display:none}
+.unitchips .ulabel{font-size:12px;color:var(--muted);width:100%}
+.unitchips button{border:1px solid #c9d4df;background:#fff;color:inherit;border-radius:16px;padding:6px 12px;font-size:14px;line-height:1.2;cursor:pointer}
+.unitchips button.on{background:#0f4c81;border-color:#0f4c81;color:#fff}
+.unitchips button small{margin-left:4px;font-size:10px;color:#0f9d58;font-weight:700}
+.unitchips button.on small{color:#c8f0d8}

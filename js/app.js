@@ -162,6 +162,10 @@ function init() {
   on('#btnVwPull', 'click', () => refreshShared(true));
   on('#btnVwExit', 'click', exitViewer);
   on('#btnSaveSettings', 'click', saveSettings);
+  // 号機の候補は点検場所・点検日で変わる。手入力したときは選択中の表示を合わせる
+  on('#frmSite', 'change', renderUnitChips);
+  on('#frmDate', 'change', renderUnitChips);
+  on('#inpUnit', 'input', renderUnitChips);
   on('#btnTest', 'click', testConnection);
   on('#btnPhotoFolderCheck', 'click', () => photoFolder(false));
   on('#btnPhotoFolderSave', 'click', () => photoFolder(true));
@@ -601,11 +605,47 @@ function openForm(mid, recId) {
   if (formSiteId) $('#frmSite').value = formSiteId;
   $('#frmDate').value = editing.date || '';
   $('#btnDelete').classList.toggle('hidden', !recId);
+  renderUnitChips();
   renderItems();
   renderNoteExtras();
   // 閲覧モードでは入力欄をすべて読み取り専用にする
   $$('#view-form input, #view-form select, #view-form textarea').forEach(el => { el.disabled = isViewer(); });
   show('form');
+}
+
+/* 号機・設備No. の候補：同じ点検場所・同じ機械の過去の点検記録に入っている号機を集める。
+   全角・半角の違い（「１号機」と「1号機」）は同じものとして扱い、数字の順（1, 2, 10）に並べる。 */
+function unitKey(u) { return String(u || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase(); }
+function unitOptions(siteId, rec) {
+  const ym = Util.ym($('#frmDate').value || rec.date || '');
+  const byKey = new Map();
+  Store.records().forEach(r => {
+    const u = String(r.unit || '').trim();
+    if (!u || r.id === rec.id || !sameSite(r, siteId)) return;
+    if (r.machineId ? r.machineId !== rec.machineId : r.machineName !== rec.machineName) return;
+    const k = unitKey(u);
+    const o = byKey.get(k) || { unit: u, at: '', done: false };
+    // 書き方が複数ある場合は、いちばん最近の記録の書き方を表示する
+    const at = (r.date || '') + (r.createdAt || '');
+    if (at >= o.at) { o.unit = u; o.at = at; }
+    if (Util.ym(r.date) === ym) o.done = true;   // 今月すでに点検した号機
+    byKey.set(k, o);
+  });
+  return [...byKey.values()].sort((a, b) => a.unit.localeCompare(b.unit, 'ja', { numeric: true }));
+}
+function renderUnitChips() {
+  if (!editing) return;
+  const opts = unitOptions($('#frmSite').value, editing);
+  $('#inpUnitList').innerHTML = opts.map(o => `<option value="${esc(o.unit)}"></option>`).join('');
+  if (isViewer() || !opts.length) { $('#unitChips').innerHTML = ''; return; }
+  const cur = unitKey($('#inpUnit').value);
+  $('#unitChips').innerHTML = '<span class="ulabel">これまでの号機（タップで入力）</span>' + opts.map(o =>
+    `<button type="button" data-unit="${esc(o.unit)}" class="${unitKey(o.unit) === cur ? 'on' : ''}">${esc(o.unit)}${o.done ? '<small>今月済</small>' : ''}</button>`
+  ).join('');
+  $$('#unitChips [data-unit]').forEach(b => b.addEventListener('click', () => {
+    $('#inpUnit').value = b.dataset.unit;
+    renderUnitChips();
+  }));
 }
 
 /* 備考欄そのものを「備考」という点検項目として保持する。

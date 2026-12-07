@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/style.css?v=20261130a">
+<link rel="stylesheet" href="css/style.css?v=20261207a">
 <title>工場点検アプリ</title>
 </head>
 <body>
@@ -62,8 +62,10 @@
       </div>
       <div class="field inline">
         <label for="inpUnit">号機・設備No.</label>
-        <input type="text" id="inpUnit" placeholder="例）1号機（任意）">
+        <input type="text" id="inpUnit" placeholder="例）1号機（任意）" list="inpUnitList" autocomplete="off">
+        <datalist id="inpUnitList"></datalist>
       </div>
+      <div id="unitChips" class="unitchips owner-only"></div>
       <div class="bulkrow owner-only">
         <button class="btn ghost sm" data-bulk="OK">すべて「良」</button>
         <button class="btn ghost sm" data-bulk="NA">すべて「対象外」</button>
@@ -481,9 +483,9 @@
 <div id="overlay" class="overlay hidden"><div class="spinner"></div><span id="overlayText"></span></div>
 
 <!-- ?v= はアプリ更新時に変える。画面と古いプログラムが組み合わさって動かなくなるのを防ぐため -->
-<script src="js/data.js?v=20261130a"></script>
-<script src="js/store.js?v=20261130a"></script>
-<script src="js/app.js?v=20261130a"></script>
-<script src="js/repair.js?v=20261130a"></script>
+<script src="js/data.js?v=20261207a"></script>
+<script src="js/store.js?v=20261207a"></script>
+<script src="js/app.js?v=20261207a"></script>
+<script src="js/repair.js?v=20261207a"></script>
 </body>
 </html>
